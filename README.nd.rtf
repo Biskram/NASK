@@ -1,0 +1,84 @@
+{\rtf1\ansi\ansicpg1250\cocoartf2867
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica;}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\paperw11900\paperh16840\margl1440\margr1440\vieww16520\viewh17920\viewkind0
+\pard\tx720\tx1440\tx2160\tx2880\tx3600\tx4320\tx5040\tx5760\tx6480\tx7200\tx7920\tx8640\pardirnatural\partightenfactor0
+
+\f0\fs24 \cf0 # Dane bez twarzy \'96 anonimizacja danych osobowych dla PLLuM\
+\
+## 1. Cel projektu\
+\
+Celem projektu jest przygotowanie **offline\'92owego komponentu w Pythonie**, kt\'f3ry:\
+\
+- wykrywa w tekstach konwersacyjnych po polsku dane osobowe (PII) w kategoriach z zadania (np. `\{name\}`, `\{surname\}`, `\{city\}`, `\{address\}`, `\{pesel\}`, `\{email\}`, `\{health\}`, `\{username\}`, `\{secret\}`, itd.),\
+- zast\uc0\u281 puje wykryte fragmenty odpowiednimi **tokenami zast\u281 pczymi** (np. `\{name\}`, `\{pesel\}`),\
+- opcjonalnie generuje **dane syntetyczne** \'96 podmienia tokeny na nowe, fikcyjne warto\uc0\u347 ci z tej samej kategorii z zachowaniem podstawowej zgodno\u347 ci morfologicznej (np. *Warszawskiej \u8594  Krakowskiej*),\
+- jest \uc0\u322 atwy do wpi\u281 cia w **pipeline przetwarzania danych** dla modelu PLLuM.\
+\
+Rozwi\uc0\u261 zanie dzia\u322 a w 100% **offline** \'96 nie wykorzystuje \u380 adnych zewn\u281 trznych API podczas inferencji.\
+\
+---\
+\
+## 2. Architektura rozwi\uc0\u261 zania (wysoki poziom)\
+\
+Komponent sk\uc0\u322 ada si\u281  z trzech g\u322 \'f3wnych cz\u281 \u347 ci:\
+\
+1. **Detekcja PII**  \
+   Hybrydowe podej\uc0\u347 cie:\
+   - **Regu\uc0\u322 y / RegEx** \'96 wykrywanie:\
+     - `\{pesel\}` \'96 11-cyfrowe numery,\
+     - `\{email\}` \'96 e-maile,\
+     - `\{phone\}` \'96 numery telefon\'f3w,\
+     - `\{bank-account\}` \'96 konta bankowe (PL + 26 cyfr),\
+     - `\{credit-card-number\}` \'96 numery kart,\
+     - `\{document-number\}` \'96 struktury typu polski dow\'f3d,\
+     - `\{date\}`, `\{date-of-birth\}`, `\{age\}` \'96 daty i wiek,\
+     - `\{address\}` \'96 fragmenty typu \'84ul. D\uc0\u322 uga 5\'94.\
+   - **Model spaCy (pl_core_news_lg)** \'96 NER dla polskiego, dalej obrabiany heurystykami:\
+     - encje typu osoba \uc0\u8594  rozbicie na `\{name\}` i `\{surname\}`,\
+     - encje lokalizacji \uc0\u8594  klasyfikacja na `\{city\}` vs `\{address\}`,\
+     - encje organizacji \uc0\u8594  rozr\'f3\u380 nianie `\{company\}` vs `\{school-name\}`.\
+   - **S\uc0\u322 owniki + kontekst zdania** \'96 dla klas:\
+     - `\{religion\}`, `\{political-view\}`, `\{ethnicity\}`, `\{sexual-orientation\}`,\
+     - `\{health\}` (choroby, diagnozy),\
+     - `\{relative\}` (relacje rodzinne),\
+     - `\{sex\}` (p\uc0\u322 e\u263  w sensie danych osobowych),\
+     - `\{job-title\}` (stanowiska \'84pracuj\uc0\u281  jako\'85\'94, \'84jestem lekarzem\'94),\
+     - `\{username\}`, `\{secret\}` (loginy, has\uc0\u322 a, tokeny).\
+\
+2. **Anonimizacja (maskowanie)**  \
+   - Funkcja `anonymize_text(text)`:\
+     - wykrywa encje PII (`EntitySpan`),\
+     - zwraca:\
+       - tekst z podmienionymi fragmentami na tokeny (np. `Nazywam si\uc0\u281  \{name\} \{surname\}, m\'f3j PESEL to \{pesel\}.`),\
+       - list\uc0\u281  encji z metadanymi (kategoria, pozycje znakowe, \u378 r\'f3d\u322 o: regex/NER/s\u322 ownik).\
+\
+3. **Generacja danych syntetycznych**  \
+   - Funkcja `generate_synthetic_text(text, seed=...)`:\
+     - na podstawie wykrytych encji losuje nowe warto\uc0\u347 ci z odpowiedniej puli (np. nowe imi\u281 , nazwisko, miasto),\
+     - zachowuje **sp\'f3jno\uc0\u347 \u263  kontekstow\u261 **:\
+       - ka\uc0\u380 da encja logiczna ma ID (`eid`), ta sama osoba/miasto \u8594  ta sama nowa warto\u347 \u263 ,\
+       - r\'f3\uc0\u380 ne osoby/miasta \u8594  r\'f3\u380 ne warto\u347 ci (np. Piotrek/Janek \u8594  Stefan/Tomek),\
+     - zawiera prosty modu\uc0\u322  fleksji dla miast w formie przymiotnikowej\
+       (np. *Warszawskiej \uc0\u8594  Krakowskiej*),\
+     - pilnuje kapitalizacji (WARSZAWA / Warszawa / warszawa).\
+\
+---\
+\
+## 3. Struktura repozytorium\
+\
+```text\
+dane-bez-twarzy/\
+\uc0\u9500 \u9472 \u9472  src/\
+\uc0\u9474    \u9500 \u9472 \u9472  pii_anonymizer.py        # g\u322 \'f3wny komponent anonimizacji (offline)\
+\uc0\u9474    \u9500 \u9472 \u9472  run_example.py           # skrypt demonstracyjny\
+\uc0\u9474    \u9492 \u9472 \u9472  __init__.py              # opcjonalnie\
+\uc0\u9500 \u9472 \u9472  data/\
+\uc0\u9474    \u9500 \u9472 \u9472  example_raw.txt          # przyk\u322 adowy surowy tekst\
+\uc0\u9474    \u9500 \u9472 \u9472  example_anon_expected.txt# przyk\u322 adowa oczekiwana anonimizacja\
+\uc0\u9474    \u9492 \u9472 \u9472  example_anon_baseline.txt# wynik narz\u281 dzia (generowany)\
+\uc0\u9500 \u9472 \u9472  requirements.txt\
+\uc0\u9500 \u9472 \u9472  README.md\
+\uc0\u9492 \u9472 \u9472  .gitignore\
+}
